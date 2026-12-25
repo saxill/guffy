@@ -53,7 +53,9 @@ mac = opened.get("mac", {})
 check("knows this computer", mac.get("memory", 0) > 0 and mac.get("free", 0) > 0, {k: v for k, v in mac.items()})
 if platform.system() == "Darwin" and mac.get("appleSilicon"):
     check("knows the graphics share", bool(mac.get("graphics")), mac.get("graphics"))
-    check("knows the chip's memory speed", bool(mac.get("bandwidth")), mac.get("bandwidth"))
+    # A virtual machine's chip has no published memory speed, so no estimate is the right answer.
+    if "Virtual" not in mac.get("chip", ""):
+        check("knows the chip's memory speed", bool(mac.get("bandwidth")), mac.get("bandwidth"))
 choice = opened["choices"][opened["suggested"]]
 
 s.send(do="load", context=4096)
