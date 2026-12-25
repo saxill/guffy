@@ -38,7 +38,7 @@ scripts/build-app.sh --install
 
 Needs Apple's command line tools (`xcode-select --install`). llama.cpp is packed inside. Then double-click any `.gguf`. If another app already opens them, choose **Guffy > Open GGUF Files with Guffy by Default**.
 
-> Early version. Tried on an Intel Mac (macOS 26). The universal build includes Apple Silicon, which hasn't been run on a real Mac yet.
+> Early version. Tried on an Intel Mac (macOS 26). On Apple Silicon the tests and a tiny model pass on GitHub's virtual Macs; the window hasn't been tried on a real one yet.
 
 ## Screenshots
 
@@ -62,7 +62,7 @@ Needs Apple's command line tools (`xcode-select --install`). llama.cpp is packed
 
 Nothing here has a date.
 
-- **Apple Silicon:** try the universal build on a real Mac.
+- **Apple Silicon:** try the window on a real Mac.
 - **Linux:** run the app and its sandbox for the first time.
 - **Windows:** make loading a model work, with the engine locked down like on the Mac.
 - **A ready-made download:** so nobody has to build it. Signing it for macOS needs an Apple developer account.
