@@ -1,0 +1,35 @@
+name: Windows and Linux
+on: [push, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-24.04, system: linux }
+          - { os: windows-2025, system: windows }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Linux packages
+        if: matrix.system == 'linux'
+        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf
+      - name: Reader and engine box
+        run: cargo build --release --manifest-path rust/core/Cargo.toml
+      - name: Check the engine box
+        if: matrix.system == 'linux'
+        run: python3 scripts/check-box.py rust/core/target/release/guffy
+      - name: Engine
+        shell: bash
+        run: scripts/get-engine-other.sh ${{ matrix.system }}
+      - name: Installer
+        working-directory: rust/app
+        run: |
+          cargo install tauri-cli --version "^2" --locked
+          cargo tauri build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: guffy-${{ matrix.system }}
+          path: rust/app/target/release/bundle/*/*

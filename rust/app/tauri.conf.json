@@ -1,0 +1,16 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Guffy",
+  "version": "0.1.0",
+  "identifier": "app.guffy.Guffy",
+  "build": { "frontendDist": "ui" },
+  "app": { "windows": [] },
+  "bundle": {
+    "active": true,
+    "icon": ["icons/32x32.png", "icons/icon.png", "icons/icon.ico"],
+    "license": "MIT",
+    "fileAssociations": [
+      { "ext": ["gguf"], "name": "GGUF model", "description": "GGUF model", "mimeType": "application/x-gguf", "role": "Viewer" }
+    ]
+  }
+}

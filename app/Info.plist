@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleName</key><string>Guffy</string>
+  <key>CFBundleDisplayName</key><string>Guffy</string>
+  <key>CFBundleIdentifier</key><string>app.guffy.Guffy</string>
+  <key>CFBundleExecutable</key><string>Guffy</string>
+  <key>CFBundleIconFile</key><string>AppIcon</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
+  <key>CFBundleShortVersionString</key><string>0.1.0</string>
+  <key>CFBundleVersion</key><string>1</string>
+  <key>LSMinimumSystemVersion</key><string>13.3</string>
+  <key>LSApplicationCategoryType</key><string>public.app-category.developer-tools</string>
+  <key>NSHighResolutionCapable</key><true/>
+  <key>NSHumanReadableCopyright</key><string>MIT license. Runs models with llama.cpp.</string>
+  <key>NSAppTransportSecurity</key>
+  <dict>
+    <!-- Only for talking to the engine on this same computer. -->
+    <key>NSAllowsLocalNetworking</key><true/>
+  </dict>
+  <key>NSDesktopFolderUsageDescription</key><string>To open the model you double-clicked, and its other parts.</string>
+  <key>NSDocumentsFolderUsageDescription</key><string>To open the model you double-clicked, and its other parts.</string>
+  <key>NSDownloadsFolderUsageDescription</key><string>To open the model you double-clicked, and its other parts.</string>
+  <key>NSRemovableVolumesUsageDescription</key><string>To open the model you double-clicked, and its other parts.</string>
+  <key>CFBundleDocumentTypes</key>
+  <array>
+    <dict>
+      <key>CFBundleTypeName</key><string>GGUF model</string>
+      <key>CFBundleTypeRole</key><string>Viewer</string>
+      <key>CFBundleTypeIconFile</key><string>GGUFIcon</string>
+      <key>LSHandlerRank</key><string>Default</string>
+      <key>LSItemContentTypes</key>
+      <array><string>org.ggml.gguf</string></array>
+    </dict>
+  </array>
+  <key>UTImportedTypeDeclarations</key>
+  <array>
+    <dict>
+      <key>UTTypeIdentifier</key><string>org.ggml.gguf</string>
+      <key>UTTypeDescription</key><string>GGUF model</string>
+      <key>UTTypeIconFile</key><string>GGUFIcon</string>
+      <key>UTTypeConformsTo</key>
+      <array><string>public.data</string></array>
+      <key>UTTypeTagSpecification</key>
+      <dict>
+        <key>public.filename-extension</key>
+        <array><string>gguf</string></array>
+      </dict>
+    </dict>
+  </array>
+</dict>
+</plist>
