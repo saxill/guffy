@@ -1,14 +1,21 @@
 <div align="center">
 
-<img src="docs/icon.png" width="112" alt="Guffy, a yellow cat peeking out of a .gguf folder">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/wordmark-dark.png">
+  <img src="docs/wordmark-light.png" width="380" alt="Guffy">
+</picture>
 
-# Guffy
+<hr>
 
-**Double-click a `.gguf` file on your Mac. See if it fits, look inside, or start talking to it.**
+![test](https://github.com/saxill/guffy/actions/workflows/test.yml/badge.svg)
+![license MIT](https://img.shields.io/badge/license-MIT-97ca00)
+![macOS 13.3+](https://img.shields.io/badge/macOS-13.3%2B-black?logo=apple)
+![Windows unfinished](https://img.shields.io/badge/Windows-unfinished-lightgrey)
+![Linux unfinished](https://img.shields.io/badge/Linux-unfinished-lightgrey)
 
-![macOS 13.3+](https://img.shields.io/badge/macOS-13.3%2B-black) ![License: MIT](https://img.shields.io/badge/license-MIT-yellow)
+**The double-click for `.gguf` files. See if it fits, look inside, start talking.**
 
-<a href="docs/demo.mp4"><img src="docs/demo.gif" width="640" alt="A model is dropped on the window, looked inside, loaded and chatted with"></a>
+<a href="docs/demo.mp4"><img src="docs/demo.gif" width="560" alt="Guffy opens a model, shows that it fits, looks inside, loads it and chats"></a>
 
 [Watch the full recording](docs/demo.mp4)
 
