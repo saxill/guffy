@@ -37,7 +37,12 @@ case $1 in
     cp -L "$server" "$from"/*.so* "$out/"
     chmod +x "$out/llama-server" ;;
   windows)
-    unzip -q "$cache/$file" -d "$work"
+    # Git's shell on Windows has no unzip everywhere, and its tar can't open zips. Windows' own tar can.
+    if command -v unzip >/dev/null 2>&1; then
+      unzip -q "$cache/$file" -d "$work"
+    else
+      "${SYSTEMROOT:?}/System32/tar.exe" -xf "$cache/$file" -C "$work"
+    fi
     from=$(dirname "$(find "$work" -name llama-server.exe | head -1)")
     cp "$from/llama-server.exe" "$from"/*.dll "$out/" ;;
 esac
