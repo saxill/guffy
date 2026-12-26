@@ -128,5 +128,24 @@ fn no_network() -> Result<(), Box<dyn std::error::Error>> {
     )?;
     let program: BpfProgram = filter.try_into()?;
     apply_filter_all_threads(&program)?;
+    #[cfg(target_arch = "x86_64")]
+    no_x32()?;
+    Ok(())
+}
+
+/// The filter above knows calls by their usual numbers. A kernel with the x32 ABI also takes each
+/// one with bit 30 set, so those are all refused.
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+fn no_x32() -> Result<(), Box<dyn std::error::Error>> {
+    use seccompiler::{apply_filter_all_threads, sock_filter};
+    let op = |code: u32, jt, jf, k| sock_filter { code: code as u16, jt, jf, k };
+    let program = vec![
+        // The call's number is the first thing in what the filter is given.
+        op(libc::BPF_LD | libc::BPF_W | libc::BPF_ABS, 0, 0, 0),
+        op(libc::BPF_JMP | libc::BPF_JSET | libc::BPF_K, 0, 1, 0x4000_0000),
+        op(libc::BPF_RET | libc::BPF_K, 0, 0, libc::SECCOMP_RET_ERRNO | libc::EPERM as u32),
+        op(libc::BPF_RET | libc::BPF_K, 0, 0, libc::SECCOMP_RET_ALLOW),
+    ];
+    apply_filter_all_threads(&program)?;
     Ok(())
 }

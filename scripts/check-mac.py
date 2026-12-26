@@ -20,6 +20,11 @@ def check(name, good, detail=""):
     return good
 
 
+def scratch():
+    """The engines' temporary folders."""
+    return set(pathlib.Path(tempfile.gettempdir()).glob("guffy-engine-*"))
+
+
 def engines():
     """Engines this script started, by the model they hold."""
     out = subprocess.run(["ps", "-axo", "pid=,args="], capture_output=True, text=True).stdout
@@ -46,6 +51,7 @@ look = subprocess.run([guffy, "look", model], capture_output=True, text=True)
 print(look.stdout or look.stderr)
 check("reads the file", look.returncode == 0)
 
+before = scratch()
 s = Session()
 s.send(do="look")
 opened = s.until("opened", "unreadable")[-1]
@@ -82,6 +88,7 @@ if check("loads the model", state["event"] == "ready", round(state.get("seconds"
     s.p.send_signal(signal.SIGKILL)
     time.sleep(1.5)
     check("a crash leaves no engine behind", not engines(), engines() or "")
+    check("no temporary folder is left behind", not scratch() - before, scratch() - before or "")
 else:
     print(state.get("details", "")[-3000:])
     s.p.kill()
@@ -97,6 +104,10 @@ if platform.system() == "Darwin":
         check("the box lets the engine read the model", box("/usr/bin/head", "-c", "4", model) == 0)
         check("the box hides other files in the home folder", box("/bin/cat", secret) != 0)
         check("the box stops writing", box("/usr/bin/touch", os.path.join(folder, "new")) != 0 and not os.path.exists(os.path.join(folder, "new")))
+        with tempfile.TemporaryDirectory(prefix="guffy-other-") as other:  # where other apps keep temporary files
+            new = os.path.join(other, "new")
+            check("the box stops writing to other apps' temporary files", box("/usr/bin/touch", new) != 0 and not os.path.exists(new))
+        check("the box can't ask macOS services for things", box("/usr/bin/defaults", "read", "-g", "AppleLocale") != 0)
         check("the box stops the internet", box("/usr/bin/curl", "--silent", "--max-time", "8", "https://www.apple.com") != 0)
         check("without the box the same address works", subprocess.run(["/usr/bin/curl", "--silent", "--output", "/dev/null", "--max-time", "8", "https://www.apple.com"]).returncode == 0)
 

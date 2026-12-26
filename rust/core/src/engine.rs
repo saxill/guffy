@@ -88,7 +88,7 @@ impl Engine {
 
         // The shell in between watches a pipe from Guffy. If Guffy quits or crashes the pipe closes,
         // and the shell stops the server, so no model is ever left behind in memory.
-        let watch = "exec 3<&0\n\"$@\" </dev/null 3<&- &\nserver=$!\n(read -r _ <&3; kill -9 \"$server\" 2>/dev/null) &\nexec 3<&-\nwait \"$server\"\n";
+        let watch = "exec 3<&0\n\"$@\" </dev/null 3<&- &\nserver=$!\n(read -r _ <&3; kill -9 \"$server\") >/dev/null 2>&1 &\nexec 3<&-\nwait \"$server\"\n";
         let mut command = Command::new("/bin/sh");
         command.args(["-c", watch, "guffy-engine"]).arg(boxed.get_program()).args(boxed.get_args());
         // A short, known environment. The key goes here so that it doesn't show in the process list.
@@ -204,4 +204,21 @@ pub fn reason(log: &str) -> String {
         "llama.cpp stopped without saying why."
     }
     .into()
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+
+    /// A server that dies must be reported, though the shell's watcher is still waiting.
+    #[test]
+    fn a_dead_server_is_reported() {
+        let (send, receive) = std::sync::mpsc::channel();
+        let server = Location { server: "/usr/bin/false".into(), name: "a test".into() };
+        let engine = Engine::start(Path::new("/usr/bin/false"), &server, &["/dev/null".into()], 512, move |state| {
+            let _ = send.send(state);
+        }).unwrap();
+        assert!(matches!(receive.recv_timeout(Duration::from_secs(10)), Ok(State::Failed(_))));
+        drop(engine);
+    }
 }

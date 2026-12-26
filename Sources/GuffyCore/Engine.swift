@@ -17,6 +17,14 @@ public struct EngineLocation: Equatable, Sendable {
         self.name = name
     }
 
+    var packed: Bool { name.hasPrefix("packed") }
+
+    /// The packed engine, unless the model is too new for it: then the first other one, which on
+    /// Apple Silicon is the current Homebrew and not a left-over Intel one.
+    static func pick(_ all: [EngineLocation], needsNewer: Bool) -> EngineLocation? {
+        needsNewer ? all.first { !$0.packed } ?? all.first : all.first
+    }
+
     /// The packed engine first, then a llama.cpp the person installed, which may be newer.
     public static func all(packedIn resources: String? = Bundle.main.resourcePath) -> [EngineLocation] {
         #if arch(arm64)
@@ -38,8 +46,9 @@ public struct EngineLocation: Equatable, Sendable {
 /// One running llama.cpp server with one model in it.
 ///
 /// It listens on this computer only, on a free port, and wants a key that is new each time. On a
-/// Mac it runs in a sandbox: no internet, no writing outside macOS's own cache folders, and
-/// nothing under /Users or /Volumes can be read except the model.
+/// Mac it runs in a sandbox: no internet, no writing outside a temporary folder of its own, no
+/// asking macOS services for anything but what the graphics chip needs, and nothing under /Users
+/// or /Volumes can be read except the model.
 final class Engine: @unchecked Sendable {
     enum State: Equatable { case starting, ready, failed(String), stopped }
 
@@ -47,6 +56,8 @@ final class Engine: @unchecked Sendable {
     private(set) var port: Int?
     let location: EngineLocation
     private let process = Process()
+    /// The one folder the engine may write in. It is deleted when the engine stops.
+    private let scratch = FileManager.default.temporaryDirectory.appendingPathComponent("guffy-engine-\(UUID().uuidString)")
     private let lifeline = Pipe()
     private let output = Pipe()
     private let lock = NSLock()
@@ -60,8 +71,9 @@ final class Engine: @unchecked Sendable {
         key = (0..<4).map { _ in String(UInt64.random(in: .min ... .max), radix: 36) }.joined()
 
         var command: [String] = []
+        try? FileManager.default.createDirectory(at: scratch, withIntermediateDirectories: true)
         #if os(macOS)
-        command = Sandbox.command(engine: location, parts: parts)
+        command = Sandbox.command(engine: location, parts: parts, scratch: scratch)
         #endif
         command += [location.server, "--model", parts[0], "--ctx-size", String(context), "--parallel", "1",
                     "--host", "127.0.0.1", "--port", "0", "--no-ui", "--offline", "--no-slots", "--cache-ram", "0"]
@@ -72,14 +84,14 @@ final class Engine: @unchecked Sendable {
         exec 3<&0
         "$@" </dev/null 3<&- &
         server=$!
-        (read -r _ <&3; kill -9 "$server" 2>/dev/null) &
+        (read -r _ <&3; kill -9 "$server" 2>/dev/null; rm -rf "$TMPDIR") &
         exec 3<&-
         wait "$server"
         """
         process.executableURL = URL(fileURLWithPath: "/bin/sh")
         process.arguments = ["-c", watch, "guffy-engine"] + command
         // A short, known environment. The key goes here so that it doesn't show in the process list.
-        process.environment = ["LLAMA_API_KEY": key, "PATH": "/usr/bin:/bin", "TMPDIR": NSTemporaryDirectory(),
+        process.environment = ["LLAMA_API_KEY": key, "PATH": "/usr/bin:/bin", "TMPDIR": scratch.path,
                                "HOME": NSHomeDirectory()]
         process.currentDirectoryURL = URL(fileURLWithPath: "/")
         process.standardInput = lifeline
@@ -112,6 +124,7 @@ final class Engine: @unchecked Sendable {
     func stop() {
         change(.stopped)
         try? lifeline.fileHandleForWriting.close()
+        try? FileManager.default.removeItem(at: scratch)
     }
 
     var recentLog: String { lock.lock(); defer { lock.unlock() }; return log }
@@ -157,6 +170,7 @@ final class Engine: @unchecked Sendable {
 
     private func ended() {
         try? lifeline.fileHandleForWriting.close()
+        try? FileManager.default.removeItem(at: scratch)
         change(.failed(Self.reason(recentLog)))
     }
 
@@ -199,7 +213,10 @@ public enum Sandbox {
     /// Runs another program in the engine's box, to check what the box really stops.
     /// `scripts/check-mac.py` uses it.
     public static func attempt(tool: String, arguments: [String], model: String) -> Int32 {
-        let command = command(engine: EngineLocation(server: tool, name: "a test"), parts: [model])
+        let scratch = FileManager.default.temporaryDirectory.appendingPathComponent("guffy-box-\(UUID().uuidString)")
+        try? FileManager.default.createDirectory(at: scratch, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: scratch) }
+        let command = command(engine: EngineLocation(server: tool, name: "a test"), parts: [model], scratch: scratch)
         let process = Process()
         process.executableURL = URL(fileURLWithPath: command[0])
         process.arguments = Array(command.dropFirst()) + [tool] + arguments
@@ -208,8 +225,14 @@ public enum Sandbox {
         return process.terminationStatus
     }
 
+    private static func realPath(_ path: String) -> String {
+        guard let real = realpath(path, nil) else { return path }
+        defer { free(real) }
+        return String(cString: real)
+    }
+
     /// Paths go in as parameters, never into the rules' text, so a file name can't change the rules.
-    static func command(engine: EngineLocation, parts: [String]) -> [String] {
+    static func command(engine: EngineLocation, parts: [String], scratch: URL) -> [String] {
         var rules = """
         (version 1)
         (allow default)
@@ -217,7 +240,9 @@ public enum Sandbox {
         (allow network-bind (local ip "localhost:*"))
         (allow network-inbound (local ip "localhost:*"))
         (deny file-write*)
-        (allow file-write* (subpath "/private/var/folders") (literal "/dev/null") (literal "/dev/tty"))
+        (allow file-write* (subpath (param "SCRATCH")) (literal "/dev/null") (literal "/dev/tty"))
+        (deny mach-lookup)
+        (allow mach-lookup (xpc-service-name "com.apple.MTLCompilerService") (global-name "com.apple.MTLCompilerService"))
         (deny file-read-data (subpath "/Users") (subpath "/Volumes"))
         (allow file-read-data (subpath (param "ENGINE")))
         (deny process-exec*)
@@ -225,7 +250,9 @@ public enum Sandbox {
         (deny process-fork)
 
         """
-        var command = ["/usr/bin/sandbox-exec", "-D", "ENGINE=\(engine.folder)", "-D", "SERVER=\(engine.server)"]
+        var command = ["/usr/bin/sandbox-exec", "-D", "ENGINE=\(engine.folder)", "-D", "SERVER=\(engine.server)",
+                       // The real place, as the box sees it: /var is a link to /private/var.
+                       "-D", "SCRATCH=\(realPath(scratch.path))"]
         // The box looks at real places, so a link needs both its own path and what it points to.
         let real = parts.map { URL(fileURLWithPath: $0).resolvingSymlinksInPath().path }
         for (i, part) in Set(parts + real).sorted().enumerated() {

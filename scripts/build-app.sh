@@ -24,16 +24,16 @@ app=build/Guffy.app
 rm -rf build/Guffy.app
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources/engine"
 
-binaries=""
+# The programs built, one argument each, so that a space in the folder's name does no harm.
+set --
 for arch in $archs; do
   echo "Building for $arch"
   # A folder for each kind: in a shared one SwiftPM can reuse the other kind's build plan and fail.
   swift build -c release --arch "$arch" --scratch-path ".build/app-$arch" --product Guffy
-  binaries="$binaries $(swift build -c release --arch "$arch" --scratch-path ".build/app-$arch" --show-bin-path)/Guffy"
+  set -- "$@" "$(swift build -c release --arch "$arch" --scratch-path ".build/app-$arch" --show-bin-path)/Guffy"
   scripts/get-engine.sh "$arch" "$app/Contents/Resources/engine"
 done
-# shellcheck disable=SC2086
-lipo -create $binaries -output "$app/Contents/MacOS/Guffy"
+lipo -create "$@" -output "$app/Contents/MacOS/Guffy"
 
 cp app/Info.plist "$app/Contents/"
 cp app/AppIcon.icns app/GGUFIcon.icns Sources/Guffy/ui/popup.html "$app/Contents/Resources/"

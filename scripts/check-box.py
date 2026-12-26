@@ -43,6 +43,9 @@ with tempfile.TemporaryDirectory(dir=pathlib.Path.home()) as folder:
     for name, code in [("UDP", "socket.socket(socket.AF_INET, socket.SOCK_DGRAM)"),
                        ("local sockets", "socket.socket(socket.AF_UNIX)")]:
         check(f"the box stops {name}", "PermissionError" in box(python, "-I", "-c", f"import socket; {code}").stderr)
+    if os.uname().machine == "x86_64":
+        x32 = "import ctypes; c = ctypes.CDLL(None, use_errno=True); c.syscall(0x40000000 | 41, 2, 1, 0); print(ctypes.get_errno())"
+        check("the box stops x32 calls", box(python, "-I", "-c", x32).stdout.strip() == "1")
     listen = "import socket; s = socket.socket(); s.bind(('127.0.0.1', 0)); s.listen(); print('yes')"
     check("the engine can still listen on this computer", box(python, "-I", "-c", listen).stdout.strip() == "yes")
 

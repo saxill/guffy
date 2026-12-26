@@ -11,6 +11,8 @@ public final class Session: @unchecked Sendable {
     private let queue = DispatchQueue(label: "guffy.session")
     private var model: Model?
     private var engine: Engine?
+    /// Counts loads and unloads, so that news from an engine that has since been replaced is dropped.
+    private(set) var generation = 0
     private var answer: ChatStream?
     private var loadStarted = Date()
 
@@ -96,8 +98,7 @@ public final class Session: @unchecked Sendable {
 
     /// The packed engine, unless the model is too new for it and there is another one here.
     private func engine(for model: Model) -> EngineLocation? {
-        let all = EngineLocation.all()
-        return model.report.needsNewerEngine ? all.last : all.first
+        EngineLocation.pick(EngineLocation.all(), needsNewer: model.report.needsNewerEngine)
     }
 
     private func load(context: UInt64) {
@@ -110,16 +111,19 @@ public final class Session: @unchecked Sendable {
         let lengths = FitCheck.choices(trained: model.shape.trainedContext)
         let length = lengths.last { $0 <= context } ?? lengths[0]
         loadStarted = Date()
+        generation += 1
+        let loading = generation
         let engine = Engine(location: location, parts: model.parts, context: length) { [weak self] state in
             guard let self else { return }
-            self.queue.async { self.engineChanged(state) }
+            self.queue.async { self.engineChanged(state, generation: loading) }
         }
         self.engine = engine
         emit(Event(event: "loading", engine: location.name))
         engine.start()
     }
 
-    private func engineChanged(_ state: Engine.State) {
+    func engineChanged(_ state: Engine.State, generation: Int) {
+        guard generation == self.generation else { return }
         switch state {
         case .ready:
             emit(Event(event: "ready", engine: engine?.location.name, seconds: Date().timeIntervalSince(loadStarted)))
@@ -162,5 +166,6 @@ public final class Session: @unchecked Sendable {
         answer = nil
         engine?.stop()
         engine = nil
+        generation += 1
     }
 }
