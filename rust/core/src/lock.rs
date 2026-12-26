@@ -74,17 +74,28 @@ fn restrict(tool: &Path, parts: &[PathBuf]) -> Result<(), Box<dyn std::error::Er
         .set_compatibility(CompatLevel::HardRequirement)
         .handle_access(AccessFs::from_all(abi))?
         .create()?;
-    let allowed: [(&Path, BitFlags<AccessFs>); 9] = [
+    let use_it = AccessFs::ReadFile | AccessFs::WriteFile;
+    let mut allowed: Vec<(PathBuf, BitFlags<AccessFs>)> = [
         (folder, run),
         (Path::new("/usr"), run),
         (Path::new("/lib"), run),
         (Path::new("/lib64"), run),
         (Path::new("/etc/ld.so.cache"), AccessFs::ReadFile.into()),
         (Path::new("/proc"), read),
-        (Path::new("/sys/devices/system"), read),
+        // What the graphics driver reads to find the card, and Vulkan to find the driver.
+        (Path::new("/sys"), read),
+        (Path::new("/etc/vulkan"), read),
+        (Path::new("/etc/nvidia"), read),
+        (Path::new("/dev/dri"), read | AccessFs::WriteFile),
         (Path::new("/dev/null"), AccessFs::ReadFile | AccessFs::WriteFile),
         (Path::new("/dev/urandom"), AccessFs::ReadFile.into()),
-    ];
+    ]
+    .map(|(path, access)| (path.to_path_buf(), access))
+    .into();
+    // NVIDIA's devices have a file each in /dev.
+    allowed.extend(std::fs::read_dir("/dev")?.flatten()
+        .filter(|f| f.file_name().to_string_lossy().starts_with("nvidia") && !f.path().is_dir())
+        .map(|f| (f.path(), use_it)));
     for (path, access) in allowed {
         if let Ok(fd) = PathFd::new(path) {
             rules = rules.add_rule(PathBeneath::new(fd, access))?;

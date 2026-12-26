@@ -11,8 +11,10 @@ Build, on the system you're building for:
 
 State:
 
-- Linux: not yet built or run on Linux. The engine box (`core/src/lock.rs`, Landlock and seccomp,
-  kernel 5.13 or later) has to pass `scripts/check-box.py` before a release. Unlike the Mac box, it
-  lets the engine start system programs, which stay inside the same box.
+- Linux: tried on one Ubuntu 26.04 laptop. The engine box (`core/src/lock.rs`, Landlock and seccomp,
+  kernel 5.13 or later) passes `scripts/check-box.py`. Unlike the Mac box, it lets the engine start
+  system programs, which stay inside the same box.
+- On Linux the graphics card is used through Vulkan. For that the box lets the engine open the
+  graphics devices, which gives a hostile model file more of the system to attack.
 - Windows: shows what's in a file. Loading is off until an engine box exists for Windows.
-- x86_64 only, processor only (no graphics card).
+- x86_64 only. On Windows, processor only.

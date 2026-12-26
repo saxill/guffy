@@ -7,7 +7,7 @@ set -eu
 cd "$(dirname "$0")/.."
 build=b13171
 case $1 in
-  linux) file=llama-$build-bin-ubuntu-x64.tar.gz sum=9dfd06783e12d2d03db426fa77497f380acea847b8b3ce1c24b9d6b11b401e9b ;;
+  linux) file=llama-$build-bin-ubuntu-vulkan-x64.tar.gz sum=40233e459624654c2d05cc4e43df51c3072be4ac255e3d83e69380fe1a2708b0 ;;
   windows) file=llama-$build-bin-win-cpu-x64.zip sum=5d91f747a77f5418ba825ec7f6b7a51c31fdbada720a51ad6ba3c3982525fbef ;;
   *) echo "linux or windows"; exit 1 ;;
 esac

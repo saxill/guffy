@@ -63,7 +63,7 @@ Needs Apple's command line tools (`xcode-select --install`). llama.cpp is packed
 Nothing here has a date.
 
 - **Apple Silicon:** try the window on a real Mac.
-- **Linux:** run the app and its sandbox for the first time.
+- **Linux:** try the app on more than one laptop.
 - **Windows:** make loading a model work, with the engine locked down like on the Mac.
 - **A ready-made download:** so nobody has to build it. Signing it for macOS needs an Apple developer account.
 - **Later:** downloads, saved chats, pictures, and a preview on the space bar in Finder. That last one is where I'd most like help.
@@ -137,7 +137,7 @@ For many models, saved chats or pictures, use one of the bigger apps. Guffy is f
 <details>
 <summary><b>Windows and Linux (unfinished)</b></summary>
 
-[rust/](rust/README.md) has a second version of the app, in Rust with Tauri, that shares the same window. It is unfinished: the Linux app and its sandbox have never been run, and Windows can't load models yet.
+[rust/](rust/README.md) has a second version of the app, in Rust with Tauri, that shares the same window. It is unfinished: the Linux app has had one trial on one laptop, and Windows can't load models yet.
 
 </details>
 
