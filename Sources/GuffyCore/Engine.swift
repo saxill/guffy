@@ -86,9 +86,17 @@ final class Engine: @unchecked Sendable {
         exec 3<&0
         "$@" </dev/null 3<&- &
         server=$!
-        (exec 4>&- 5>&- 6>&- 7>&- 8>&- 9>&-; read -r _ <&3; kill -9 "$server"; rm -rf "$TMPDIR") >/dev/null 2>&1 &
+        # If Guffy crashed, nobody reads this shell's messages. They mustn't end it before it tidies up.
+        trap '' PIPE
+        (read -r _ <&3; kill -9 "$server") >/dev/null 2>&1 &
+        watcher=$!
         exec 3<&-
         wait "$server"
+        # Nothing of this shell's may outlive it: on Linux its end goes unnoticed while the watcher
+        # still holds what the watcher inherited.
+        kill "$watcher" 2>/dev/null
+        wait "$watcher" 2>/dev/null
+        rm -rf "$TMPDIR"
         """
         process.executableURL = URL(fileURLWithPath: "/bin/sh")
         process.arguments = ["-c", watch, "guffy-engine"] + command
