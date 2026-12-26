@@ -61,12 +61,14 @@ final class Engine: @unchecked Sendable {
     private let lifeline = Pipe()
     private let output = Pipe()
     private let lock = NSLock()
+    private let parts: [String]
     private var log = ""
     private var state = State.starting
     private let onChange: @Sendable (State) -> Void
 
     init(location: EngineLocation, parts: [String], context: UInt64, onChange: @escaping @Sendable (State) -> Void) {
         self.location = location
+        self.parts = parts
         self.onChange = onChange
         key = (0..<4).map { _ in String(UInt64.random(in: .min ... .max), radix: 36) }.joined()
 
@@ -84,7 +86,7 @@ final class Engine: @unchecked Sendable {
         exec 3<&0
         "$@" </dev/null 3<&- &
         server=$!
-        (read -r _ <&3; kill -9 "$server" 2>/dev/null; rm -rf "$TMPDIR") &
+        (exec 4>&- 5>&- 6>&- 7>&- 8>&- 9>&-; read -r _ <&3; kill -9 "$server"; rm -rf "$TMPDIR") >/dev/null 2>&1 &
         exec 3<&-
         wait "$server"
         """
@@ -117,6 +119,7 @@ final class Engine: @unchecked Sendable {
         pthread_sigmask(SIG_SETMASK, &none, &before)
         defer { pthread_sigmask(SIG_SETMASK, &before, nil) }
         do { try process.run() } catch {
+            try? FileManager.default.removeItem(at: scratch)
             change(.failed("llama.cpp didn't start: \(error.localizedDescription)"))
         }
     }
@@ -171,7 +174,7 @@ final class Engine: @unchecked Sendable {
     private func ended() {
         try? lifeline.fileHandleForWriting.close()
         try? FileManager.default.removeItem(at: scratch)
-        change(.failed(Self.reason(recentLog)))
+        change(.failed(Self.reason(recentLog, parts: parts)))
     }
 
     private func change(_ new: State) {
@@ -186,7 +189,7 @@ final class Engine: @unchecked Sendable {
     }
 
     /// llama.cpp's reasons, in plain words.
-    static func reason(_ log: String) -> String {
+    static func reason(_ log: String, parts: [String] = []) -> String {
         let text = log.lowercased()
         if let range = log.range(of: "unknown model architecture: '") {
             let name = log[range.upperBound...].prefix { $0 != "'" }
@@ -195,7 +198,9 @@ final class Engine: @unchecked Sendable {
         if text.contains("failed to allocate") || text.contains("out of memory") || text.contains("insufficient memory") || text.contains("unable to allocate") {
             return "There wasn't enough free memory. Close some apps or pick a shorter conversation."
         }
-        if text.contains("operation not permitted") {
+        // The box turns down other things too, so only a line about the model's own file counts.
+        let names = parts.map { URL(fileURLWithPath: $0).lastPathComponent.lowercased() }
+        if text.split(separator: "\n").contains(where: { line in line.contains("operation not permitted") && names.contains { line.contains($0) } }) {
             return "macOS didn't let the engine read the file."
         }
         if text.contains("library not loaded") || text.contains("symbol not found") {
@@ -242,7 +247,8 @@ public enum Sandbox {
         (deny file-write*)
         (allow file-write* (subpath (param "SCRATCH")) (literal "/dev/null") (literal "/dev/tty"))
         (deny mach-lookup)
-        (allow mach-lookup (xpc-service-name "com.apple.MTLCompilerService") (global-name "com.apple.MTLCompilerService"))
+        (allow mach-lookup (xpc-service-name "com.apple.MTLCompilerService") (global-name "com.apple.MTLCompilerService")
+            (global-name "com.apple.bsd.dirhelper"))
         (deny file-read-data (subpath "/Users") (subpath "/Volumes"))
         (allow file-read-data (subpath (param "ENGINE")))
         (deny process-exec*)
@@ -250,8 +256,19 @@ public enum Sandbox {
         (deny process-fork)
 
         """
-        var command = ["/usr/bin/sandbox-exec", "-D", "ENGINE=\(engine.folder)", "-D", "SERVER=\(engine.server)",
-                       // The real place, as the box sees it: /var is a link to /private/var.
+        let server = realPath(engine.server)
+        var writable: [String] = []
+        #if arch(arm64)
+        var cache = [CChar](repeating: 0, count: 1_024)
+        confstr(_CS_DARWIN_USER_CACHE_DIR, &cache, cache.count)
+        let shaders = realPath(String(cString: cache)) + "/com.apple.metal"
+        // Where macOS keeps compiled graphics programs, shared by programs that aren't apps. Without it
+        // every load compiles them again. The Intel engine doesn't use the graphics chip.
+        rules += "(allow file-write* (subpath (param \"SHADERS\")))\n"
+        writable = ["-D", "SHADERS=\(shaders)"]
+        #endif
+        var command = ["/usr/bin/sandbox-exec"] + writable + ["-D", "ENGINE=\(realPath(engine.folder))", "-D", "SERVER=\(server)",
+                       // Real places, as the box sees them: /var and /tmp are links into /private.
                        "-D", "SCRATCH=\(realPath(scratch.path))"]
         // The box looks at real places, so a link needs both its own path and what it points to.
         let real = parts.map { URL(fileURLWithPath: $0).resolvingSymlinksInPath().path }

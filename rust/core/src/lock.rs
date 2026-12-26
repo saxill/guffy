@@ -6,7 +6,7 @@ use std::process::Command;
 
 /// The command that runs `tool` in the box. `own` is this program, which builds the box on Linux.
 #[allow(unused_variables)]
-pub fn command(own: &Path, tool: &Path, parts: &[PathBuf], args: &[String]) -> Result<Command, String> {
+pub fn command(own: &Path, tool: &Path, parts: &[PathBuf], scratch: &Path, args: &[String]) -> Result<Command, String> {
     #[cfg(target_os = "linux")]
     {
         let mut command = Command::new(own);
@@ -21,7 +21,8 @@ pub fn command(own: &Path, tool: &Path, parts: &[PathBuf], args: &[String]) -> R
         let mut rules = String::from(
             "(version 1)(allow default)(deny network*)(allow network-bind (local ip \"localhost:*\"))\
              (allow network-inbound (local ip \"localhost:*\"))(deny file-write*)\
-             (allow file-write* (subpath \"/private/var/folders\") (literal \"/dev/null\") (literal \"/dev/tty\"))\
+             (allow file-write* (subpath (param \"SCRATCH\")) (literal \"/dev/null\") (literal \"/dev/tty\"))(deny mach-lookup)\
+             (allow mach-lookup (xpc-service-name \"com.apple.MTLCompilerService\") (global-name \"com.apple.MTLCompilerService\"))\
              (deny file-read-data (subpath \"/Users\") (subpath \"/Volumes\"))\
              (allow file-read-data (subpath (param \"ENGINE\")))(deny process-exec*)\
              (allow process-exec* (literal (param \"SERVER\")))(deny process-fork)",
@@ -29,6 +30,8 @@ pub fn command(own: &Path, tool: &Path, parts: &[PathBuf], args: &[String]) -> R
         let mut command = Command::new("/usr/bin/sandbox-exec");
         command.arg("-D").arg(format!("ENGINE={}", folder.display()));
         command.arg("-D").arg(format!("SERVER={}", engine.display()));
+        let scratch = scratch.canonicalize().map_err(|e| e.to_string())?;
+        command.arg("-D").arg(format!("SCRATCH={}", scratch.display()));
         let real = parts.iter().filter_map(|p| p.canonicalize().ok());
         for (i, part) in parts.iter().cloned().chain(real).enumerate() {
             rules.push_str(&format!("(allow file-read-data (literal (param \"MODEL{i}\")))"));

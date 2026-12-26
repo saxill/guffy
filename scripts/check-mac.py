@@ -21,8 +21,11 @@ def check(name, good, detail=""):
 
 
 def scratch():
-    """The engines' temporary folders."""
-    return set(pathlib.Path(tempfile.gettempdir()).glob("guffy-engine-*"))
+    """The engines' temporary folders. On a Mac the app asks the system where they go, not TMPDIR."""
+    where = tempfile.gettempdir()
+    if platform.system() == "Darwin":
+        where = subprocess.run(["getconf", "DARWIN_USER_TEMP_DIR"], capture_output=True, text=True).stdout.strip()
+    return set(pathlib.Path(where).glob("guffy-engine-*"))
 
 
 def engines():
@@ -85,6 +88,7 @@ if check("loads the model", state["event"] == "ready", round(state.get("seconds"
     s.send(do="load", context=4096)
     s.until("ready", "failed")
     check("loads again", len(engines()) == 1)
+    check("the engine has its own temporary folder", len(scratch() - before) == 1, scratch() - before)
     s.p.send_signal(signal.SIGKILL)
     time.sleep(1.5)
     check("a crash leaves no engine behind", not engines(), engines() or "")
@@ -107,7 +111,9 @@ if platform.system() == "Darwin":
         with tempfile.TemporaryDirectory(prefix="guffy-other-") as other:  # where other apps keep temporary files
             new = os.path.join(other, "new")
             check("the box stops writing to other apps' temporary files", box("/usr/bin/touch", new) != 0 and not os.path.exists(new))
-        check("the box can't ask macOS services for things", box("/usr/bin/defaults", "read", "-g", "AppleLocale") != 0)
+        ask = ["/usr/bin/defaults", "read", "-g"]  # answered by a macOS service, not read from a file
+        check("the box can't ask macOS services for things", box(*ask) != 0)
+        check("without the box the service answers", subprocess.run(ask, capture_output=True).returncode == 0)
         check("the box stops the internet", box("/usr/bin/curl", "--silent", "--max-time", "8", "https://www.apple.com") != 0)
         check("without the box the same address works", subprocess.run(["/usr/bin/curl", "--silent", "--output", "/dev/null", "--max-time", "8", "https://www.apple.com"]).returncode == 0)
 

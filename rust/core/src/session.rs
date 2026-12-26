@@ -98,8 +98,7 @@ impl Session {
 
     /// The packed engine, unless the model is too new for it and there is another one here.
     fn engine_for(&self, model: &Model) -> Option<Location> {
-        let mut all = engine::locations(&self.resources);
-        if model.report.needs_newer_engine { all.pop() } else { all.into_iter().next() }
+        pick(engine::locations(&self.resources), model.report.needs_newer_engine)
     }
 
     fn look(&self) {
@@ -228,5 +227,25 @@ impl Session {
                 session.emit(event);
             });
         });
+    }
+}
+
+/// The packed engine, unless the model is too new for it: then the first other one.
+fn pick(mut all: Vec<Location>, needs_newer: bool) -> Option<Location> {
+    let other = all.iter().position(|l| !l.name.starts_with("packed")).filter(|_| needs_newer);
+    (!all.is_empty()).then(|| all.swap_remove(other.unwrap_or(0)))
+}
+
+#[cfg(test)]
+mod picking {
+    use super::*;
+
+    #[test]
+    fn a_model_too_new_gets_the_first_other_engine() {
+        let at = |server: &str, name: &str| Location { server: server.into(), name: name.into() };
+        let all = || vec![at("/p", "packed llama.cpp b1"), at("/new", "the engine in GUFFY_ENGINE"), at("/old", "llama.cpp")];
+        assert_eq!(pick(all(), true).unwrap().server.to_str(), Some("/new"));
+        assert_eq!(pick(all(), false).unwrap().server.to_str(), Some("/p"));
+        assert!(pick(vec![], true).is_none());
     }
 }

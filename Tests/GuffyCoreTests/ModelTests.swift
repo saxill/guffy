@@ -85,6 +85,9 @@ final class ModelTests: XCTestCase {
         XCTAssertEqual(Engine.port(in: "main: HTTP server is listening, hostname: 127.0.0.1, port: 8081, http threads: 7\n"), 8_081)
         XCTAssertTrue(Engine.reason("error: unknown model architecture: 'newone'").contains("“newone”"))
         XCTAssertTrue(Engine.reason("ggml_metal: failed to allocate buffer").contains("memory"))
+        let elsewhere = "cache: Operation not permitted\nerror loading model"
+        XCTAssertEqual(Engine.reason(elsewhere, parts: ["/a/Model.gguf"]), "llama.cpp couldn't load this file.")
+        XCTAssertTrue(Engine.reason("failed to open '/a/Model.gguf' (Operation not permitted)", parts: ["/a/Model.gguf"]).contains("macOS didn't let"))
     }
 
     func testPlainNumbers() {

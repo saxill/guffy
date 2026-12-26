@@ -18,6 +18,9 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf
       - name: Reader and engine box
         run: cargo build --release --manifest-path rust/core/Cargo.toml
+      - name: Rust tests
+        if: matrix.system == 'linux'
+        run: cargo test --manifest-path rust/core/Cargo.toml
       - name: Check the engine box
         if: matrix.system == 'linux'
         run: python3 scripts/check-box.py rust/core/target/release/guffy

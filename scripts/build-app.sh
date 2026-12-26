@@ -30,7 +30,8 @@ for arch in $archs; do
   echo "Building for $arch"
   # A folder for each kind: in a shared one SwiftPM can reuse the other kind's build plan and fail.
   swift build -c release --arch "$arch" --scratch-path ".build/app-$arch" --product Guffy
-  set -- "$@" "$(swift build -c release --arch "$arch" --scratch-path ".build/app-$arch" --show-bin-path)/Guffy"
+  bin=$(swift build -c release --arch "$arch" --scratch-path ".build/app-$arch" --show-bin-path)
+  set -- "$@" "$bin/Guffy"
   scripts/get-engine.sh "$arch" "$app/Contents/Resources/engine"
 done
 lipo -create "$@" -output "$app/Contents/MacOS/Guffy"

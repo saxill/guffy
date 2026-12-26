@@ -83,21 +83,28 @@ impl Engine {
         let mut args: Vec<String> = vec!["--model".into(), first.to_string_lossy().into_owned()];
         args.extend(["--ctx-size", &context.to_string(), "--parallel", "1", "--host", "127.0.0.1", "--port", "0",
                      "--no-ui", "--offline", "--no-slots", "--cache-ram", "0"].map(String::from));
-        let boxed = lock::command(own, &location.server, parts, &args)?;
         let key = key().map_err(|e| e.to_string())?;
+        // The one folder the engine may write in, where its box lets it write at all.
+        let scratch = std::env::temp_dir().join(format!("guffy-engine-{}", &key[..16]));
+        std::fs::create_dir_all(&scratch).map_err(|e| e.to_string())?;
+        let boxed = lock::command(own, &location.server, parts, &scratch, &args)
+            .inspect_err(|_| drop(std::fs::remove_dir_all(&scratch)))?;
 
         // The shell in between watches a pipe from Guffy. If Guffy quits or crashes the pipe closes,
         // and the shell stops the server, so no model is ever left behind in memory.
-        let watch = "exec 3<&0\n\"$@\" </dev/null 3<&- &\nserver=$!\n(read -r _ <&3; kill -9 \"$server\") >/dev/null 2>&1 &\nexec 3<&-\nwait \"$server\"\n";
+        let watch = "exec 3<&0\n\"$@\" </dev/null 3<&- &\nserver=$!\n(read -r _ <&3; kill -9 \"$server\"; rm -rf \"$TMPDIR\") >/dev/null 2>&1 &\nexec 3<&-\nwait \"$server\"\n";
         let mut command = Command::new("/bin/sh");
         command.args(["-c", watch, "guffy-engine"]).arg(boxed.get_program()).args(boxed.get_args());
         // A short, known environment. The key goes here so that it doesn't show in the process list.
-        command.env_clear().env("LLAMA_API_KEY", &key).env("PATH", "/usr/bin:/bin").current_dir("/");
+        command.env_clear().env("LLAMA_API_KEY", &key).env("PATH", "/usr/bin:/bin").env("TMPDIR", &scratch).current_dir("/");
         if let Some(folder) = location.server.parent() {
             command.env("LD_LIBRARY_PATH", folder);
         }
         command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
-        let mut child = command.spawn().map_err(|e| format!("llama.cpp didn't start: {e}"))?;
+        let mut child = command.spawn().map_err(|e| {
+            let _ = std::fs::remove_dir_all(&scratch);
+            format!("llama.cpp didn't start: {e}")
+        })?;
 
         let log = Arc::new(Mutex::new(String::new()));
         let port = Arc::new(Mutex::new(None));
@@ -129,6 +136,7 @@ impl Engine {
         let child = Arc::new(Mutex::new(child));
         {
             let (child, port, log, stopped) = (child.clone(), port.clone(), log.clone(), stopped.clone());
+            let parts = parts.to_vec();
             std::thread::spawn(move || {
                 let mut ready = false;
                 loop {
@@ -152,7 +160,8 @@ impl Engine {
                         let _ = reader.join();
                     }
                     let log = log.lock().unwrap_or_else(|e| e.into_inner()).clone();
-                    on_change(State::Failed(reason(&log)));
+                    let _ = std::fs::remove_dir_all(&scratch);
+                    on_change(State::Failed(reason(&log, &parts)));
                 }
             });
         }
@@ -183,7 +192,7 @@ impl Drop for Engine {
 }
 
 /// llama.cpp's reasons, in plain words.
-pub fn reason(log: &str) -> String {
+pub fn reason(log: &str, parts: &[PathBuf]) -> String {
     let text = log.to_lowercase();
     if let Some(rest) = log.split("unknown model architecture: '").nth(1) {
         let name = shown(rest.split('\'').next().unwrap_or(""), false);
@@ -194,7 +203,10 @@ pub fn reason(log: &str) -> String {
         "There wasn't enough free memory. Close some apps or pick a shorter conversation."
     } else if has(&["box around the engine"]) {
         "This system couldn't build the box that keeps the engine off the internet, so the model wasn't run."
-    } else if has(&["operation not permitted", "permission denied"]) {
+    } else if text.lines().any(|line| {
+        (line.contains("operation not permitted") || line.contains("permission denied"))
+            && parts.iter().filter_map(|p| p.file_name()).any(|n| line.contains(&n.to_string_lossy().to_lowercase()))
+    }) {
         "The system didn't let the engine read the file."
     } else if has(&["error while loading shared libraries", "glibc_"]) {
         "The engine doesn't run on this version of the system."

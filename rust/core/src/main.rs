@@ -64,7 +64,11 @@ fn boxed(args: &[String]) -> ExitCode {
         eprintln!("{}", lock::enter(tool.as_ref(), &parts, rest));
         return ExitCode::FAILURE;
     }
-    match lock::command(tool.as_ref(), tool.as_ref(), &parts, rest).and_then(|mut c| c.status().map_err(|e| e.to_string())) {
+    let scratch = std::env::temp_dir().join(format!("guffy-box-{}", std::process::id()));
+            let _ = std::fs::create_dir_all(&scratch);
+            let ran = lock::command(tool.as_ref(), tool.as_ref(), &parts, &scratch, rest).and_then(|mut c| c.status().map_err(|e| e.to_string()));
+            let _ = std::fs::remove_dir_all(&scratch);
+            match ran {
         Ok(status) if status.success() => ExitCode::SUCCESS,
         Ok(_) => ExitCode::FAILURE,
         Err(e) => {
