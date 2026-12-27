@@ -75,6 +75,7 @@ fn restrict(tool: &Path, parts: &[PathBuf]) -> Result<(), Box<dyn std::error::Er
         .handle_access(AccessFs::from_all(abi))?
         .create()?;
     let use_it = AccessFs::ReadFile | AccessFs::WriteFile;
+    make_nvidia_devices();
     let mut allowed: Vec<(PathBuf, BitFlags<AccessFs>)> = [
         (folder, run),
         (Path::new("/usr"), run),
@@ -86,16 +87,18 @@ fn restrict(tool: &Path, parts: &[PathBuf]) -> Result<(), Box<dyn std::error::Er
         (Path::new("/sys"), read),
         (Path::new("/etc/vulkan"), read),
         (Path::new("/etc/nvidia"), read),
-        (Path::new("/dev/dri"), read | AccessFs::WriteFile),
+        // Only to list it. Which of its devices may be opened is below.
+        (Path::new("/dev/dri"), AccessFs::ReadDir.into()),
         (Path::new("/dev/null"), AccessFs::ReadFile | AccessFs::WriteFile),
         (Path::new("/dev/urandom"), AccessFs::ReadFile.into()),
     ]
     .map(|(path, access)| (path.to_path_buf(), access))
     .into();
-    // NVIDIA's devices have a file each in /dev.
-    allowed.extend(std::fs::read_dir("/dev")?.flatten()
-        .filter(|f| f.file_name().to_string_lossy().starts_with("nvidia") && !f.path().is_dir())
-        .map(|f| (f.path(), use_it)));
+    // The devices that compute, not the ones that drive the screen (/dev/dri/card*, nvidia-modeset).
+    for (folder, wanted) in [("/dev/dri", renders as fn(&str) -> bool), ("/dev", nvidia)] {
+        let Ok(files) = std::fs::read_dir(folder) else { continue };
+        allowed.extend(files.flatten().filter(|f| wanted(&f.file_name().to_string_lossy())).map(|f| (f.path(), use_it)));
+    }
     for (path, access) in allowed {
         if let Ok(fd) = PathFd::new(path) {
             rules = rules.add_rule(PathBeneath::new(fd, access))?;
@@ -109,6 +112,28 @@ fn restrict(tool: &Path, parts: &[PathBuf]) -> Result<(), Box<dyn std::error::Er
         return Err("this kernel doesn't enforce Landlock".into());
     }
     no_network()
+}
+
+#[cfg(target_os = "linux")]
+fn renders(name: &str) -> bool {
+    name.starts_with("renderD")
+}
+
+#[cfg(target_os = "linux")]
+fn nvidia(name: &str) -> bool {
+    let card = name.strip_prefix("nvidia").is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()));
+    card || matches!(name, "nvidiactl" | "nvidia-uvm" | "nvidia-uvm-tools")
+}
+
+/// NVIDIA's driver makes its device files when something first asks, through a helper that has to
+/// run as root. Nothing in the box can become root, so ask before it is closed.
+#[cfg(target_os = "linux")]
+fn make_nvidia_devices() {
+    let there = ["/dev/nvidiactl", "/dev/nvidia0", "/dev/nvidia-uvm"].iter().all(|p| Path::new(p).exists());
+    if !there && Path::new("/proc/driver/nvidia").exists() {
+        // Card 0, and the compute (uvm) devices. If this fails the engine runs without the card.
+        let _ = Command::new("/usr/bin/nvidia-modprobe").args(["-c", "0", "-u"]).status();
+    }
 }
 
 /// The server may wait for connections and answer them. It may not make one, or send anything

@@ -1,1 +1,1 @@
-{ "bundle": { "targets": ["deb", "appimage"], "resources": { "engine/": "engine/" } } }
+{ "bundle": { "targets": ["deb", "appimage"], "resources": { "engine/": "engine/" }, "linux": { "deb": { "depends": ["libvulkan1"] } } } }

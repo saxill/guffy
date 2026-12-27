@@ -135,6 +135,11 @@ impl Session {
                 notes.push("Chatting isn't ready on Windows yet. Guffy won't run a model until it can keep the engine off the internet and away from your files.".into());
             }
         }
+        if cfg!(target_os = "linux") && model.report.no_chat.is_none() {
+            if let Some(notes) = event["report"]["notes"].as_array_mut() {
+                notes.push("The memory and speed figures are for the processor alone. If Guffy can use your graphics card it does, and is usually faster.".into());
+            }
+        }
         if too_big {
             if let Some(largest) = model.largest_file(&machine) {
                 event["largestFile"] = words::size(largest).into();
@@ -156,20 +161,38 @@ impl Session {
         // Only lengths that were offered, so the page can't ask for something absurd.
         let lengths = fit::choices(model.trained_context());
         let length = lengths.iter().rev().find(|&&n| n <= context).copied().unwrap_or(lengths[0]);
+        self.start(&mut inner, model, location, length, false);
+    }
+
+    /// Starts the engine. One that can use a graphics card and dies before it is ready gets one more
+    /// go without it: a broken driver or a card that is already full mustn't stop a model loading.
+    fn start(&self, inner: &mut Inner, model: Arc<Model>, location: Location, length: u64, processor: bool) {
         inner.generation += 1;
         let generation = inner.generation;
         let started = Instant::now();
         let session = self.clone();
-        self.emit(json!({ "event": "loading", "engine": location.name }));
-        let engine = Engine::start(&self.own, &location, &model.parts, length, move |state| {
+        let name = if processor { format!("{}, on the processor", location.name) } else { location.name.clone() };
+        self.emit(json!({ "event": "loading", "engine": name }));
+        let (again, place) = (model.clone(), location.clone());
+        let mut ready = false;
+        let engine = Engine::start(&self.own, &location, &model.parts, length, processor, move |state| {
             let mut inner = session.inner();
             if inner.generation != generation {
                 return;
             }
             match state {
                 State::Ready => {
+                    ready = true;
                     let name = inner.engine.as_ref().map(|e| e.name.clone());
-                    session.emit(json!({ "event": "ready", "engine": name, "seconds": started.elapsed().as_secs_f64() }));
+                    let mut event = json!({ "event": "ready", "engine": name, "seconds": started.elapsed().as_secs_f64() });
+                    if processor {
+                        event["note"] = "The graphics card couldn't be used, so this runs on the processor and is slower.".into();
+                    }
+                    session.emit(event);
+                }
+                State::Failed(_) if cfg!(target_os = "linux") && !processor && !ready => {
+                    drop(inner.engine.take());
+                    session.start(&mut inner, again.clone(), place.clone(), length, true);
                 }
                 State::Failed(reason) => {
                     let engine = inner.engine.take();
@@ -185,7 +208,7 @@ impl Session {
         });
         match engine {
             Ok(engine) => inner.engine = Some(engine),
-            Err(problem) => self.emit(failed(problem)),
+            Err(problem) => self.emit(json!({ "event": "failed", "text": problem, "details": "" })),
         }
     }
 

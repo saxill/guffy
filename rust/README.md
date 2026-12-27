@@ -15,6 +15,8 @@ State:
   kernel 5.13 or later) passes `scripts/check-box.py`. Unlike the Mac box, it lets the engine start
   system programs, which stay inside the same box.
 - On Linux the graphics card is used through Vulkan. For that the box lets the engine open the
-  graphics devices, which gives a hostile model file more of the system to attack.
+  graphics devices that compute (not the ones that drive the screen), which gives a hostile model
+  file more of the system to attack. If the engine dies while loading, Guffy tries once more without
+  the card.
 - Windows: shows what's in a file. Loading is off until an engine box exists for Windows.
 - x86_64 only. On Windows, processor only.

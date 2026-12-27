@@ -77,12 +77,16 @@ pub fn port_in(log: &str) -> Option<u16> {
 }
 
 impl Engine {
-    pub fn start(own: &Path, location: &Location, parts: &[PathBuf], context: u64,
-                 on_change: impl Fn(State) + Send + 'static) -> Result<Engine, String> {
+    /// `processor` leaves the graphics card alone.
+    pub fn start(own: &Path, location: &Location, parts: &[PathBuf], context: u64, processor: bool,
+                 on_change: impl FnMut(State) + Send + 'static) -> Result<Engine, String> {
         let first = parts.first().ok_or("no model")?;
         let mut args: Vec<String> = vec!["--model".into(), first.to_string_lossy().into_owned()];
         args.extend(["--ctx-size", &context.to_string(), "--parallel", "1", "--host", "127.0.0.1", "--port", "0",
                      "--no-ui", "--offline", "--no-slots", "--cache-ram", "0"].map(String::from));
+        if processor {
+            args.extend(["--device", "none"].map(String::from));
+        }
         let key = key().map_err(|e| e.to_string())?;
         // The one folder the engine may write in, where its box lets it write at all.
         let scratch = std::env::temp_dir().join(format!("guffy-engine-{}", &key[..16]));
@@ -137,6 +141,7 @@ impl Engine {
         {
             let (child, port, log, stopped) = (child.clone(), port.clone(), log.clone(), stopped.clone());
             let parts = parts.to_vec();
+            let mut on_change = on_change;
             std::thread::spawn(move || {
                 let mut ready = false;
                 loop {
@@ -165,7 +170,8 @@ impl Engine {
                 }
             });
         }
-        Ok(Engine { key, name: location.name.clone(), port, log, stopped, lifeline, child })
+        let name = if processor { format!("{}, on the processor", location.name) } else { location.name.clone() };
+        Ok(Engine { key, name, port, log, stopped, lifeline, child })
     }
 
     pub fn port(&self) -> Option<u16> {
@@ -227,7 +233,7 @@ mod tests {
     fn a_dead_server_is_reported() {
         let (send, receive) = std::sync::mpsc::channel();
         let server = Location { server: "/usr/bin/false".into(), name: "a test".into() };
-        let engine = Engine::start(Path::new("/usr/bin/false"), &server, &["/dev/null".into()], 512, move |state| {
+        let engine = Engine::start(Path::new("/usr/bin/false"), &server, &["/dev/null".into()], 512, false, move |state| {
             let _ = send.send(state);
         }).unwrap();
         assert!(matches!(receive.recv_timeout(Duration::from_secs(10)), Ok(State::Failed(_))));

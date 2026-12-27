@@ -443,16 +443,19 @@ function openTab(name) {
 
 // ---- Chat
 
-let messages = [], writing = null, ready = false, estimate = "";
+let messages = [], writing = null, ready = false, estimate = "", note = "";
 
 function load() {
   estimate = choice.speed || "";
   ready = false;
+  note = "";
   waiting(`Loading ${size(file.report.bytes)} into memory`, "The first time can take a minute.", true);
   show("chat");
   setBusy();
   toApp({ do: "load", context: choice.fit.context });
 }
+// What to say once a model is in.
+const readyWords = () => `It runs only on this ${here}. Nothing you type leaves it.` + (note && " " + note);
 function waiting(title, text, busy, details) {
   const box = el("div", { id: "wait", class: busy ? "busy" : "" }, busy ? $("trot").content.firstElementChild.cloneNode(true) : face(), el("p", {}, el("b", {}, title)), el("p", { class: "soft text" }, text));
   if (details) box.append(el("details", {}, el("summary", {}, "What llama.cpp said"), el("pre", {}, details)));
@@ -465,14 +468,14 @@ function arrive() {
   messages = [];
   box.className = "done";
   box.querySelector("b").textContent = "Ready";
-  box.querySelector("p.soft").textContent = `It runs only on this ${here}. Nothing you type leaves it.`;
+  box.querySelector("p.soft").textContent = readyWords();
   $("say").focus();
   // Not if something else has taken its place meanwhile, such as a first question.
   setTimeout(() => { if (box.isConnected) { fresh(); $("wait").classList.add("arrived"); } }, 1600);
 }
 function fresh() {
   messages = [];
-  waiting("Ready", ready ? `It runs only on this ${here}. Nothing you type leaves it.` : "", false);
+  waiting("Ready", ready ? readyWords() : "", false);
   $("say").focus();
 }
 function setBusy() {
@@ -577,7 +580,7 @@ window.guffy = {
     switch (event.event) {
       case "opened": return opened(event);
       case "unreadable": return unreadable(event.text);
-      case "ready": ready = true; setBusy(); return arrive();
+      case "ready": ready = true; note = event.note || ""; setBusy(); return arrive();
       case "text": return written(event.text);
       case "thinking": return thinking(event.text);
       case "done": return done(event);
